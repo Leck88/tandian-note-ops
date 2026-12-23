@@ -1,0 +1,23 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# 运行产物：每店的候选图、成品、复核图都很大，不进仓库
+output/
+探店_output/
+**/raw/
+**/成品/
+contact_sheet.jpg
+扫码送手机.png
+*.db
+*.log
+
+# 系统
+.DS_Store
+Thumbs.db
+
+# 示例图例外：docs 下的演示图要进仓库
+!docs/*.jpg
+!docs/*.png
