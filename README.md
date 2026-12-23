@@ -73,6 +73,9 @@ python enrich.py --store "店名(分店)" --out ./output
 # 2. 查重（批量多店时防同质化）
 python ledger.py check --store "店名" --title "计划用的标题"
 
+# 2b. 照片还在手机里？起个页面扫码传进来（之后用 --from-dir 导入，准确性 100%）
+python upload_from_phone.py --dir "./图片素材/<店名>" --minutes 30
+
 # 3. 找图（约 6~10 秒）
 python fetch_images.py --store "店名" --count 16 --out ./output
 
@@ -110,6 +113,7 @@ python ledger.py add --dir "./output/<日期>/<店名>"
 | `build_note.py` | 封面与拼图 | 5 种布局、白缝排版、源图零复用 |
 | `check_copy.py` | 文案自检 | 13 项检查，硬伤直接判不通过 |
 | `serve_to_phone.py` | 扫码传手机 | 本地 HTTP + 二维码，不装 App |
+| `upload_from_phone.py` | 手机扫码传图 | 反向：手机相册直传进电脑目录，原图不压缩 |
 
 ### 几个值得说的实现细节
 
