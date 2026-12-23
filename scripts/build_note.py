@@ -19,7 +19,22 @@ from common import *  # noqa: F401,F403
 
 import argparse
 import datetime
-from PIL import Image, ImageDraw, ImageFont, ImageFilter  # noqa: E402
+from PIL import Image, ImageDraw, ImageFont, ImageFilter, ImageOps  # noqa: E402
+
+
+def open_img(path):
+    """打开图片并应用 EXIF 方向标记。
+
+    手机直出的照片普遍带 Orientation 标记，PIL 默认不处理，像素仍是"躺着的"。
+    实测一张竖着拍的清蒸鱼（像素 4032x3024 横图）被当成横图处理后，
+    成品里鱼变成侧躺、上下留出大片模糊边。实拍图必须走这里。
+    """
+    im = Image.open(path)
+    try:
+        im = ImageOps.exif_transpose(im)
+    except Exception:
+        pass
+    return im
 
 ensure_runtime(["PIL"])
 
@@ -67,16 +82,24 @@ def fit_full(im, w=W, h=H, tint=(28, 22, 18), blur=42, mix=0.42):
 
 
 def cover_base(im):
-    """封面底图：比例接近 3:4 就完整呈现，差得远就铺满。
+    """封面底图：横图完整呈现，竖图裁切铺满。
 
-    瘦图/宽图等比缩放会在两侧留出大片模糊边，像黑边，很难看；
-    封面优先视觉冲击，直接裁切铺满。
+    横图硬裁成 3:4 会切掉左右大半（4:3 的图只留中间 56% 宽），
+    菜品特写往往把"这是盘什么菜"裁没了，只剩局部虚化细节，主体反而不明。
+    所以横图改为完整呈现 + 模糊补底；竖图裁切只切上下，主体保得住，
+    铺满的视觉冲击也更强。
     """
     im = im.convert("RGB")
+    ratio = im.width / float(im.height)
     target = W / float(H)
-    dev = abs(im.width / float(im.height) - target) / target
+    dev = abs(ratio - target) / target
     if dev <= 0.08:
         return fit_full(im)
+    if ratio > 1.15:  # 横图：不裁主体，宁可留模糊底
+        # 先左右各收一点再补底，模糊边窄一些，"贴图感"轻很多
+        keep = int(im.width * 0.86)
+        x0 = (im.width - keep) // 2
+        return fit_full(im.crop((x0, 0, x0 + keep, im.height)), blur=34, mix=0.58)
     return crop_fill(im, W, H)
 
 
@@ -116,9 +139,24 @@ def draw_tag(img, text, xy=(48, 48)):
     return img
 
 
-def make_cover(src, title_lines, sub="", tag="", out=None):
+def base_of(im, mode="auto"):
+    """按指定方式铺底：auto 自动判断 / full 完整呈现 / fill 裁切铺满。
+
+    实测两类图要区别对待：
+      菜品特写是横构图但主体细碎，硬裁只留中间 56% 宽，整盘菜被切碎；
+      门头照、圆桌全景、气球墙的主体本来就在画面中央，裁掉两侧反而更满。
+    自动判断只能看比例，区分不了这两种情况，所以要留人工开关。
+    """
+    if mode == "fill":
+        return crop_fill(im.convert("RGB"), W, H)
+    if mode == "full":
+        return fit_full(im.convert("RGB"))
+    return cover_base(im)
+
+
+def make_cover(src, title_lines, sub="", tag="", out=None, fit="auto"):
     """封面：大图 + 底部渐变 + 主标题描边 + 副标题 + 品类标签。"""
-    base = cover_base(Image.open(src))
+    base = base_of(open_img(src), fit)
 
     # 底部渐变。幂次 0.85（接近线性）保证标题压在亮色桌布/菜品上也能读清，
     # 太软的渐变在俯拍亮图上是白字灾难。
@@ -159,7 +197,7 @@ def make_cover(src, title_lines, sub="", tag="", out=None):
 def collage(paths, layout, out=None):
     """拼图：白缝分隔。layout ∈ grid4 / t1b2 / t2b1 / tb2 / col3"""
     canvas = Image.new("RGB", (W, H), (255, 255, 255))
-    ims = [Image.open(p).convert("RGB") for p in paths]
+    ims = [open_img(p).convert("RGB") for p in paths]
     g = GAP
 
     if layout == "grid4" and len(ims) >= 4:
@@ -302,6 +340,10 @@ def main():
     ap.add_argument("--plan", default="",
                     help="精确排版方案 JSON（复核后按主题分组用），格式见 SKILL.md")
     ap.add_argument("--no-clean", action="store_true", help="保留上次成品")
+    ap.add_argument("--cover-fit", choices=["auto", "full", "fill"], default="auto",
+                    help="封面铺底：auto 自动 / full 完整呈现 / fill 裁切铺满")
+    ap.add_argument("--single-fit", choices=["auto", "full", "fill"], default="auto",
+                    help="单图铺底：门头、圆桌、气球墙这类横构图选 fill 更满")
     args = ap.parse_args()
 
     d = os.path.abspath(args.dir)
@@ -353,14 +395,15 @@ def main():
 
     files = []
     cover_path = os.path.join(outdir, "01_封面.jpg")
-    make_cover(plan["cover"], title_lines, args.sub, args.tag, cover_path)
+    make_cover(plan["cover"], title_lines, args.sub, args.tag, cover_path,
+               args.cover_fit)
     files.append(cover_path)
     print("[封面] 01_封面.jpg  「%s」" % " / ".join(title_lines))
 
     idx = 2
     for p in plan["singles"]:
         out = os.path.join(outdir, "%02d_单图.jpg" % idx)
-        cover_base(Image.open(p)).save(out, "JPEG", quality=93, subsampling=1)
+        base_of(open_img(p), args.single_fit).save(out, "JPEG", quality=93, subsampling=1)
         files.append(out)
         print("[单图] %02d_单图.jpg   ← %s" % (idx, os.path.basename(p)))
         idx += 1

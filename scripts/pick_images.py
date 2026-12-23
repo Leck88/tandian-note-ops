@@ -22,7 +22,7 @@ from common import *  # noqa: F401,F403
 import argparse
 import re
 import urllib.parse
-from PIL import Image, ImageDraw, ImageFont, ImageFilter  # noqa: E402
+from PIL import Image, ImageDraw, ImageFont, ImageFilter, ImageOps  # noqa: E402
 
 ensure_runtime(["PIL"])
 
@@ -70,10 +70,12 @@ def flat_ratio(im, size=64):
 def evaluate(path, min_w=640):
     """给单张图打分，返回 dict。"""
     try:
-        with Image.open(path) as im:
-            w, h = im.size
-            fmt = (im.format or "").upper()
-            im = im.convert("RGB")
+        with Image.open(path) as im0:
+            # 手机直出照片带 Orientation 标记，不处理会宽高颠倒、构图评分失真
+            im0 = ImageOps.exif_transpose(im0) or im0
+            w, h = im0.size
+            fmt = (im0.format or "").upper()
+            im = im0.convert("RGB")
             sh = sharpness(im)
             dh = dhash(im)
             flat = flat_ratio(im)
@@ -171,8 +173,9 @@ def contact_sheet(items, out_path, cols=5, cell=260, max_n=30):
         x = pad + c * (cell + pad)
         y = pad + r * (cell + label_h + pad)
         try:
-            with Image.open(it["path"]) as im:
-                im = im.convert("RGB")
+            with Image.open(it["path"]) as im0:
+                im0 = ImageOps.exif_transpose(im0) or im0
+                im = im0.convert("RGB")
                 im.thumbnail((cell, cell), Image.LANCZOS)
                 bx = x + (cell - im.width) // 2
                 by = y + (cell - im.height) // 2
