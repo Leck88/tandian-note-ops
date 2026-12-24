@@ -228,6 +228,26 @@ def build_keywords(store, prof, goal, city, district, landmarks):
              "搜到这一步的人已经在比价，只差临门一脚。")),
     ]
 
+    # 若拿到了后台实价（--market-cpc，取"高于50%同行"那个数），用它锚定各层出价。
+    # 品类经验值只能给出相对关系，绝对值必须让位给真实市场价——否则会出现
+    # "方案算出 CPC 3 元、后台标你低于 50% 同行"的尴尬。
+    market = float(store.get("market_cpc") or 0)
+    if market > 0:
+        # 系数 = 相对中位线的分位位置。品类词卡中位之下抢性价比位（第一位的
+        # CPC 是中位的 1.8~2.5 倍，进店率却只高一点，不值得）；区域词卡中位，
+        # 这是必拿的量；场景词抬到中位与 70 分位之间，团建宴请必须抢；
+        # 长尾和品牌词竞争小，跟着抬就是白送钱。
+        ANCHOR = {"L1 品类词": 0.87, "L2 区域词": 1.00, "L3 场景词": 1.30,
+                  "L4 长尾词": 0.65, "L5 品牌词": 0.33}
+        for lay in layers:
+            k = ANCHOR.get(lay["name"])
+            if not k:
+                continue
+            for it in lay["items"]:
+                it["bid"] = round(max(0.3, market * k), 1)
+                it["bid_max"] = round(max(0.5, market * k * 1.4), 1)
+        base = round(market, 1)
+
     # 加权 CPC：按预算分配比例对各层出价加权，再乘 0.8（第二价格拍卖折扣）。
     # 这样预算测算和上面的出价表就是同一套数，不会出现"表里写 5.9、
     # 测算按 2.8 算"的自相矛盾。
@@ -522,9 +542,16 @@ def render(store, prof_name, prof, goal, kw, hours, wfactor, money, health,
     # 2 关键词
     A("## 三、关键词与出价")
     A("")
-    A("基准 CPC %.1f 元，分五层按预算占比分配。加权后实际 CPC 约 %.2f 元——"
-      "第二节预算测算用的就是这个数，两边对得上。" %
-      (kw["base_cpc"], kw["weighted_cpc"]))
+    if store.get("market_cpc"):
+        A("出价按你后台的实价锚定：以「高于 50%% 同行」的 %.1f 元为中位线，"
+          "五层分别卡在中位线的 0.87~1.30 倍。加权后实际 CPC 约 %.2f 元——"
+          "第二节预算测算用的就是这个数，两边对得上。" %
+          (kw["base_cpc"], kw["weighted_cpc"]))
+    else:
+        A("基准 CPC %.1f 元，分五层按预算占比分配。加权后实际 CPC 约 %.2f 元——"
+          "第二节预算测算用的就是这个数，两边对得上。**这是行业经验值，"
+          "投前请用后台「高于50%%同行」的建议出价校准。**" %
+          (kw["base_cpc"], kw["weighted_cpc"]))
     A("")
     base_b = money["plans"][1]["day_budget"]
     A("**日预算 %d 元的分配**（按标准档）：" % base_b)
@@ -758,6 +785,8 @@ def main():
     ap.add_argument("--avg-price", type=float, default=0, dest="avg_price")
     ap.add_argument("--price-range", default="", dest="price_range",
                     help="人均区间，如 100-150；给了就按中值测算，表里显示区间")
+    ap.add_argument("--market-cpc", type=float, default=0, dest="market_cpc",
+                    help="后台「高于50%%同行」的出价，用于校准五层出价（强烈建议填）")
     ap.add_argument("--seats", type=int, default=0)
     ap.add_argument("--rooms", type=int, default=0, help="包厢数")
     ap.add_argument("--score", type=float, default=0)
@@ -786,6 +815,8 @@ def main():
     # 人均区间（如 100-150）：按中值测算，表里显示区间。
     # 老板说"一百多"的时候，写成 125 是假精确；区间才是他心里的数，
     # 而且定向"中高消费"这个判断也需要看上限。
+    if getattr(args, "market_cpc", 0):
+        store["market_cpc"] = float(args.market_cpc)
     if getattr(args, "price_range", ""):
         nums = re.findall(r"\d+(?:\.\d+)?", args.price_range)
         if len(nums) >= 2:
