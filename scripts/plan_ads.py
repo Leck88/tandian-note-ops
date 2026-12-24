@@ -65,8 +65,8 @@ CATEGORY_PROFILES = {
         "weekend_lift": 1.35,
         "party": 10,                # 宴请一单就是一桌，这是 ROI 差异的根源
         "keywords": ["私房菜", "客家菜", "包厢", "宴席"],
-        "scene": ["公司团建", "商务宴请", "生日宴", "满月宴", "年会场地",
-                  "带包厢的餐厅", "麻将包厢"],
+        "scene": ["公司团建", "团建聚餐", "商务宴请", "生日宴", "满月宴",
+                  "年会场地", "带包厢的餐厅", "麻将包厢"],
     },
     "火锅": {
         "label": "火锅/烧烤",
@@ -175,11 +175,13 @@ def build_keywords(store, prof, goal, city, district, landmarks):
         if district:
             l3.append("%s %s" % (district, s))
     # L4：长尾（≥5 字，转化好、便宜）
+    # 注意：这里拼"N 人"必须用每单人数 party，不能用 seats——seats 是全场座位数，
+    # 拼出"公司团建 120 人"这种词是错的，真人不会这么搜，还会拉低质量分。
     l4 = []
-    people = store.get("seats") or store.get("pax", "")
-    for s in prof["scene"][:3]:
-        if people:
-            l4.append("%s %s 人" % (s, people))
+    party = int(round(prof.get("party") or 0))
+    for s in prof["scene"][:4]:
+        if party >= 6:
+            l4.append("%s %d人" % (s, party))
         l4.append("%s 推荐" % s)
         l4.append("%s 哪家好" % s)
     if prof["keywords"]:
@@ -189,6 +191,10 @@ def build_keywords(store, prof, goal, city, district, landmarks):
     short = re.sub(r"[（(].*?[）)]", "", name).strip()
     if short and short != name:
         l5.append(short)
+    # 品牌词 × 场景词：搜"e格私厨 团建聚餐"的人已经认你了，低价精确守住，
+    # 转化最高、CPC 最低，这是最便宜的一单。
+    for s in prof["scene"][:2]:
+        l5.append("%s %s" % (short or name, s))
 
     def pack(words, bid_ratio, match, why):
         out, seen = [], set()
@@ -201,7 +207,7 @@ def build_keywords(store, prof, goal, city, district, landmarks):
                         "bid": round(max(0.3, base * bid_ratio), 1),
                         "bid_max": round(max(0.5, cpc_hi * bid_ratio * 1.1), 1),
                         "match": match})
-        return {"bid_ratio": bid_ratio, "why": why, "items": out[:12]}
+        return {"bid_ratio": bid_ratio, "why": why, "items": out[:16]}
 
     layers = [
         dict(name="L1 品类词", **pack(l1, 0.85, "广泛",
@@ -211,13 +217,15 @@ def build_keywords(store, prof, goal, city, district, landmarks):
              "最该花钱的一层。搜\"西丽 客家菜\"的人已经想好了要去哪一带吃，"
              "距离近、到店率高，预算主力放这里。")),
         dict(name="L3 场景词", **pack(l3, round(1.2 * bias["scene_weight"], 2), "广泛",
-             "转化最高的一层。搜\"公司团建\"\"生日宴\"的人需求明确、客单价高，"
+             "转化最高的一层。搜\"团建聚餐\"\"生日宴\"的人需求明确、客单价高，"
              "可以出价比品类词高 20% 以上。")),
         dict(name="L4 长尾词", **pack(l4, 0.70, "广泛",
              "冷启动期的主力。长词（≥5字）点击成本通常比泛词低 15~20%，"
              "转化反而更高，用来快速跑出数据、喂算法学习。")),
         dict(name="L5 品牌词", **pack(l5, 0.30, "精确",
-             "自有品牌词低价防守。不投的话，搜你店名的人会被竞品广告截走。")),
+             "自有品牌词低价防守。不投的话，搜你店名的人会被竞品广告截走。"
+             "带场景的品牌词（表里最后两条）是转化最高、CPC 最低的一档——"
+             "搜到这一步的人已经在比价，只差临门一脚。")),
     ]
 
     # 加权 CPC：按预算分配比例对各层出价加权，再乘 0.8（第二价格拍卖折扣）。
@@ -439,12 +447,22 @@ def health_check(store):
 
 # ---------------------------------------------------------------- 渲染
 
+def _price(store):
+    """人均展示文案。有区间就显示区间（老板心里是一百多，不是 125），
+    区间后面附上测算用的中值，避免"表里 125、文案里 100-150"两边对不上。"""
+    pr = store.get("price_range")
+    ap = store.get("avg_price") or 0
+    if pr:
+        return ("%s 元（测算按 %g 元）" % (pr, ap)) if ap else "%s 元" % pr
+    return ("%g 元" % ap) if ap else "未填"
+
+
 def render(store, prof_name, prof, goal, kw, hours, wfactor, money, health,
            plan_json_path=""):
     name = store.get("store", "本店")
     city = store.get("city", "")
     dist = store.get("district", "")
-    price = store.get("avg_price", "")
+    price = _price(store)
     L = []
     A = L.append
 
@@ -586,10 +604,23 @@ def render(store, prof_name, prof, goal, kw, hours, wfactor, money, health,
     A("## 五、人群与地域定向")
     A("")
     ap = store.get("avg_price") or 0
-    A("**价格带**：人均 %s 元 → 定向「中高消费」人群，避开只看低价团购的用户。"
-      % (ap or "未填"))
-    A("如果人均过百，一定要开「消费能力」定向，否则点进来一看价格就走，"
-      "等于给平台交学费。")
+    # 价格带建议必须跟人均匹配。曾经不分档，人均 28 的快餐店也被建议
+    # "定向中高消费人群"——开消费能力定向会把这价位的量砍掉八成，是反效果。
+    if ap >= 100:
+        band = "中高消费"
+        tip = ("如果人均过百，一定要开「消费能力」定向，否则点进来一看价格就走，"
+               "等于给平台交学费。")
+    elif ap >= 60:
+        band = "中档"
+        tip = ("人均没过百，消费能力定向可选——开了转化更准，但会砍掉一部分量，"
+               "冷启动期建议先不开，跑出数据再说。")
+    else:
+        band = "大众"
+        tip = ("人均不到 60，**不要开**消费能力定向——会把这个价位的量砍掉八成。"
+               "这价位的生意靠的是曝光量，不是精准度。")
+    A("**价格带**：人均 %s → 定向「%s」人群，避开只看低价团购的用户。"
+      % (_price(store), band))
+    A(tip)
     A("")
     A("**地域**（按距离圈层）：")
     A("")
@@ -707,9 +738,8 @@ def selling_points(store, prof):
     if store.get("fresh"):
         pts.append("**现点现做**——决策期长、愿意等，是加分项不是减分项，"
                    "在文案里主动说出来")
-    ap = store.get("avg_price")
     pts.append("**人均 %s** 明示，不要藏着，藏价格反而降低点击"
-               % (("%d 元" % int(ap)) if ap else "中档"))
+               % (_price(store) if store.get("avg_price") else "中档"))
     pts.append("**真实环境图**（门头 + 大堂 + 包厢各一张），"
                "这是进店转化的最大变量")
     return pts
@@ -726,6 +756,8 @@ def main():
     ap.add_argument("--district", default="", help="商圈/街道")
     ap.add_argument("--landmarks", default="", help="周边地标，逗号分隔")
     ap.add_argument("--avg-price", type=float, default=0, dest="avg_price")
+    ap.add_argument("--price-range", default="", dest="price_range",
+                    help="人均区间，如 100-150；给了就按中值测算，表里显示区间")
     ap.add_argument("--seats", type=int, default=0)
     ap.add_argument("--rooms", type=int, default=0, help="包厢数")
     ap.add_argument("--score", type=float, default=0)
@@ -751,6 +783,17 @@ def main():
         v = getattr(args, k, 0)
         if v:
             store[k] = v
+    # 人均区间（如 100-150）：按中值测算，表里显示区间。
+    # 老板说"一百多"的时候，写成 125 是假精确；区间才是他心里的数，
+    # 而且定向"中高消费"这个判断也需要看上限。
+    if getattr(args, "price_range", ""):
+        nums = re.findall(r"\d+(?:\.\d+)?", args.price_range)
+        if len(nums) >= 2:
+            lo, hi = float(nums[0]), float(nums[1])
+            store["price_range"] = "%g~%g" % (lo, hi)
+            store["avg_price"] = round((lo + hi) / 2, 1)
+        elif nums:
+            store["avg_price"] = float(nums[0])
     if args.landmarks:
         store["landmarks"] = [x.strip() for x in re.split(r"[,，、]", args.landmarks) if x.strip()]
 
