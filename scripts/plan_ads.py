@@ -751,9 +751,12 @@ def render_copy(store, kw, money):
     A("=" * 58)
     A("")
     A("怎么用：")
-    A("  1. 纯词块（一行一个）  -> 粘进「批量添加关键词」")
-    A("  2. 词+价块（Tab 分隔） -> 复制后粘进 Excel 两列，再整列贴回「批量修改出价」")
+    A("  1. 每层一行、逗号分隔  -> 整行复制，粘进「批量添加」，粘完立刻改这一层的出价")
+    A("  2. 最后的词+价两列表    -> 粘进 Excel 两列，再整列贴回「批量修改出价」")
     A("  3. 已经存在的词后台会自动跳过，不用先删再加")
+    A("")
+    A("注意：分层粘贴不是多余动作。批量添加时整批词是同一个出价，")
+    A("      所以必须加完一层就改一层价，否则又变成 142 个词一个价。")
     A("")
     total = 0
     for lay in kw["layers"]:
@@ -764,8 +767,9 @@ def render_copy(store, kw, money):
         A("-" * 58)
         A("[%s]  %d 个词   出价 %.1f 元" % (lay["name"], len(items), items[0]["bid"]))
         A("-" * 58)
-        for it in items:
-            A(it["word"])
+        # 后台批量添加框明确要求"词与词之间用逗号间隔"，一行一个会被当成
+        # 一整条关键词。所以这里必须是单行逗号分隔。
+        A(",".join(it["word"] for it in items))
         A("")
 
     # 新增词要跟已有五层去重：用户手填的节令词常常已经由场景模板生成过
@@ -781,21 +785,19 @@ def render_copy(store, kw, money):
         A("[新增词]  %d 个   出价建议 %.1f 元（场景词价）" % (
             len(adds), kw["layers"][2]["items"][0]["bid"] if kw["layers"][2]["items"] else 5.0))
         A("-" * 58)
-        for w in adds:
-            A(w)
+        A(",".join(adds))
         A("")
 
     drops = [w.strip() for w in (store.get("drop_keywords") or "").split(",") if w.strip()]
     if drops:
         A("-" * 58)
-        A("[删除词]  %d 个   这些都是过期或无效的，直接删，别留着烧钱" % len(drops))
+        A("[删除词]  %d 个   过期或无效，直接删，别留着烧钱" % len(drops))
         A("-" * 58)
-        for w in drops:
-            A(w)
+        A(",".join(drops))
         A("")
 
     A("=" * 58)
-    A("[全部关键词 · 词+价  (Tab 分隔，可直接粘 Excel)]")
+    A("[全部关键词 · 词+价  (Tab 分隔，粘进 Excel 自动分两列)]")
     A("=" * 58)
     for lay in kw["layers"]:
         for it in lay["items"]:
@@ -803,6 +805,16 @@ def render_copy(store, kw, money):
     for w in adds:
         bid = kw["layers"][2]["items"][0]["bid"] if kw["layers"][2]["items"] else 5.0
         A("%s\t%.1f" % (w, bid))
+    A("")
+    A("=" * 58)
+    A("[全部关键词 · 词,价  (逗号分隔；批量改价框也认逗号时用这段)]")
+    A("=" * 58)
+    for lay in kw["layers"]:
+        for it in lay["items"]:
+            A("%s,%.1f" % (it["word"], it["bid"]))
+    for w in adds:
+        bid = kw["layers"][2]["items"][0]["bid"] if kw["layers"][2]["items"] else 5.0
+        A("%s,%.1f" % (w, bid))
     A("")
     A("共 %d 个在投词（不含删除清单里的 %d 个）" % (total + len(adds), len(drops)))
     return "\n".join(L) + "\n"
