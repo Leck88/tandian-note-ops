@@ -42,9 +42,18 @@ EMPTY_PHRASES = [
     "非常好吃", "超级好吃", "太好吃了", "yyds", "绝了", "爱了爱了",
     "值得一试", "不容错过", "必打卡", "宝藏店铺", "真的绝", "无敌",
 ]
-PRICE_PAT = r"(人均|客单|价格|¥|￥|\d+\s*元|\d+\s*块)"
-ADDR_PAT = r"(路|街|道|号|楼|层|广场|商场|地铁|站|出口|步行)"
+_NUM = r"(\d+|[一二两三四五六七八九十半]+)"
+# 价格必须带具体数字，否则"人均："这种空标签会被当成已填写
+PRICE_PAT = (r"((人均|客单价?|价格)\s*[：:]?\s*" + _NUM + r")"
+             r"|([¥￥]\s*" + _NUM + r")"
+             r"|(" + _NUM + r"\s*(元|块钱|块))")
+# 地址必须带门牌号/楼层/地铁口，单字"路""道""街"会把"味道"误判成地址
+ADDR_PAT = (r"(\d+\s*号|\d+\s*[层楼]|[\u4e00-\u9fa5]{2,8}(路|街|大道|大街)"
+            r"|地铁\s*\d*\s*号线?[\u4e00-\u9fa5A-Z]?口?|步行\s*\d+\s*分钟)")
 DISH_PAT = r"(必点|推荐|招牌|一定要点|来了就点|锅底|牛|虾|蟹|鸡|鱼|饭|面|汤|饺|酥|甜品|点心)"
+# 未填占位：模板里的【待填】/{{店名}} 等，必须先剥离再判断信息量，
+# 否则"人均：【待填】"会因为含"人均"二字被判为已填写，等于放水。
+PLACEHOLDER_PAT = r"(【[^】]{0,40}】|\[[^\]]{0,40}\]|\{\{[^}]{0,40}\}\}|待填|TODO|XXX+|XX店|某某店)"
 
 
 def parse_note(text):
@@ -145,12 +154,22 @@ def main():
     add("导流敏感词", not hit_lead, "命中：%s" % "、".join(hit_lead) if hit_lead else "无", 20, hard=True)
 
     # ---- 信息量 ----
-    add("人均/价格", bool(re.search(PRICE_PAT, body)),
-        "有" if re.search(PRICE_PAT, body) else "缺（探店笔记没人均=没参考价值）", 10, hard=True)
-    add("地址/交通", bool(re.search(ADDR_PAT, body)),
-        "有" if re.search(ADDR_PAT, body) else "缺（建议补到路/号/地铁级）", 8, hard=True)
-    add("必点菜", bool(re.search(DISH_PAT, body)),
-        "有" if re.search(DISH_PAT, body) else "缺（没有具体菜名，读者记不住）", 8, hard=True)
+    ph = list(dict.fromkeys(re.findall(PLACEHOLDER_PAT, body)))
+    core = re.sub(PLACEHOLDER_PAT, "", body)  # 剥离占位再判，防止【待填】冒充真实内容
+    ph_detail = ("命中：%s" % "、".join(ph))[:70] if ph else "无"
+    add("占位未填", not ph, ph_detail, 15, hard=True)
+
+    def info_detail(ok_word, miss_word, pat):
+        if re.search(pat, core):
+            return ok_word
+        return miss_word + ("（%d 处占位未填）" % len(ph) if ph else "")
+
+    add("人均/价格", bool(re.search(PRICE_PAT, core)),
+        info_detail("有", "缺（探店笔记没人均=没参考价值）", PRICE_PAT), 10, hard=True)
+    add("地址/交通", bool(re.search(ADDR_PAT, core)),
+        info_detail("有", "缺（建议补到路/号/地铁级）", ADDR_PAT), 8, hard=True)
+    add("必点菜", bool(re.search(DISH_PAT, core)),
+        info_detail("有", "缺（没有具体菜名，读者记不住）", DISH_PAT), 8, hard=True)
 
     # ---- 可读性 ----
     n_emoji = len(re.findall(
