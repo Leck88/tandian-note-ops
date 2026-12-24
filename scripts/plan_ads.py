@@ -734,6 +734,80 @@ def render(store, prof_name, prof, goal, kw, hours, wfactor, money, health,
     return "\n".join(L)
 
 
+def render_copy(store, kw, money):
+    """生成「一键复制」版关键词清单（纯文本，不是 markdown）。
+
+    为什么要单独出一份：后台的批量工具是文本框/表格，粘 markdown 表格进去
+    会连竖线和表头一起粘进去。这里给两种块——
+      纯词块（一行一个）→ 批量添加关键词
+      词+价块（Tab 分隔）→ 粘进 Excel 两列，再整列贴回「批量修改出价」
+    用 Tab 不用逗号：Excel 默认按 Tab 分列，逗号会被当成同一个单元格的内容。
+    """
+    name = store.get("store", "本店")
+    L = []
+    A = L.append
+    A("=" * 58)
+    A("%s · 推广通关键词（一键复制版）" % name)
+    A("=" * 58)
+    A("")
+    A("怎么用：")
+    A("  1. 纯词块（一行一个）  -> 粘进「批量添加关键词」")
+    A("  2. 词+价块（Tab 分隔） -> 复制后粘进 Excel 两列，再整列贴回「批量修改出价」")
+    A("  3. 已经存在的词后台会自动跳过，不用先删再加")
+    A("")
+    total = 0
+    for lay in kw["layers"]:
+        items = lay["items"]
+        if not items:
+            continue
+        total += len(items)
+        A("-" * 58)
+        A("[%s]  %d 个词   出价 %.1f 元" % (lay["name"], len(items), items[0]["bid"]))
+        A("-" * 58)
+        for it in items:
+            A(it["word"])
+        A("")
+
+    # 新增词要跟已有五层去重：用户手填的节令词常常已经由场景模板生成过
+    # （比如"年会场地"本来就在 L3 里），重复粘贴会让后台报错或加两遍。
+    existing = set()
+    for lay in kw["layers"]:
+        for it in lay["items"]:
+            existing.add(it["word"])
+    adds = [w.strip() for w in (store.get("extra_keywords") or "").split(",") if w.strip()]
+    adds = [w for w in adds if w not in existing]
+    if adds:
+        A("-" * 58)
+        A("[新增词]  %d 个   出价建议 %.1f 元（场景词价）" % (
+            len(adds), kw["layers"][2]["items"][0]["bid"] if kw["layers"][2]["items"] else 5.0))
+        A("-" * 58)
+        for w in adds:
+            A(w)
+        A("")
+
+    drops = [w.strip() for w in (store.get("drop_keywords") or "").split(",") if w.strip()]
+    if drops:
+        A("-" * 58)
+        A("[删除词]  %d 个   这些都是过期或无效的，直接删，别留着烧钱" % len(drops))
+        A("-" * 58)
+        for w in drops:
+            A(w)
+        A("")
+
+    A("=" * 58)
+    A("[全部关键词 · 词+价  (Tab 分隔，可直接粘 Excel)]")
+    A("=" * 58)
+    for lay in kw["layers"]:
+        for it in lay["items"]:
+            A("%s\t%.1f" % (it["word"], it["bid"]))
+    for w in adds:
+        bid = kw["layers"][2]["items"][0]["bid"] if kw["layers"][2]["items"] else 5.0
+        A("%s\t%.1f" % (w, bid))
+    A("")
+    A("共 %d 个在投词（不含删除清单里的 %d 个）" % (total + len(adds), len(drops)))
+    return "\n".join(L) + "\n"
+
+
 def creative_titles(store, prof, goal):
     """三套标题：数字型、痛点型、身份型。小红书/点评的点击逻辑不同，
     分场景测试比一套用到底强。"""
@@ -787,6 +861,10 @@ def main():
                     help="人均区间，如 100-150；给了就按中值测算，表里显示区间")
     ap.add_argument("--market-cpc", type=float, default=0, dest="market_cpc",
                     help="后台「高于50%%同行」的出价，用于校准五层出价（强烈建议填）")
+    ap.add_argument("--add-keywords", default="", dest="add_keywords",
+                    help="额外要加的节令/长尾词，逗号分隔")
+    ap.add_argument("--drop-keywords", default="", dest="drop_keywords",
+                    help="要删的过期或无效词，逗号分隔")
     ap.add_argument("--seats", type=int, default=0)
     ap.add_argument("--rooms", type=int, default=0, help="包厢数")
     ap.add_argument("--score", type=float, default=0)
@@ -817,6 +895,10 @@ def main():
     # 而且定向"中高消费"这个判断也需要看上限。
     if getattr(args, "market_cpc", 0):
         store["market_cpc"] = float(args.market_cpc)
+    for k in ("add_keywords", "drop_keywords"):
+        v = getattr(args, k, "")
+        if v:
+            store["extra_keywords" if k == "add_keywords" else "drop_keywords"] = v
     if getattr(args, "price_range", ""):
         nums = re.findall(r"\d+(?:\.\d+)?", args.price_range)
         if len(nums) >= 2:
@@ -865,6 +947,10 @@ def main():
     with open(md_path, "w", encoding="utf-8") as f:
         f.write(md)
 
+    cp_path = os.path.join(d, "keywords_copy.txt")
+    with open(cp_path, "w", encoding="utf-8") as f:
+        f.write(render_copy(store, kw, money))
+
     write_json(os.path.join(d, "ads_plan.json"), {
         "store": store,
         "profile": prof_name,
@@ -894,6 +980,7 @@ def main():
         print("体检       全部通过")
     print("\n方案文件   %s" % md_path)
     print("配置文件   %s" % os.path.join(d, "ads_plan.json"))
+    print("复制版     %s" % cp_path)
 
 
 if __name__ == "__main__":

@@ -216,7 +216,12 @@ python scripts/plan_ads.py --store "店名" --category "客家菜" --city 深圳
   --goal 宴请 --budget 300 --signature "招牌草鹅" --out ./output/ads
 ```
 
-产出 `ads_plan.md`（给老板看的方案）+ `ads_plan.json`（可对照后台逐项设置）。
+产出三份：
+- `ads_plan.md` — 给老板看的方案
+- `ads_plan.json` — 可对照后台逐项设置
+- `keywords_copy.txt` — **一键复制版关键词**，纯文本不是 markdown：纯词块（一行一个）粘进「批量添加关键词」，词+价块（Tab 分隔）粘进 Excel 两列再整列贴回「批量修改出价」。后台的批量工具是文本框/表格，粘 markdown 表格会连竖线一起粘进去，所以必须单独出一份。
+
+`--add-keywords` / `--drop-keywords` 用逗号分隔，会自动跟五层去重（手填的节令词常常已经由场景模板生成过，重复粘贴后台会报错）。
 
 **必须先问用户这几个数**，否则方案没法落地：人均（`--price-range 100-150` 优先，没有区间再用 `--avg-price`）、`--rooms` 包厢数、`--seats` 座位数、`--score` 评分、`--goal` 投放目标（拉新/宴请/日常/周末）。
 
