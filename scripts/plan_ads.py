@@ -199,7 +199,11 @@ def build_keywords(store, prof, goal, city, district, landmarks):
     def pack(words, bid_ratio, match, why):
         out, seen = [], set()
         for w in words:
-            w = (w or "").strip()
+            # 后台关键词框不接受空格和英文括号。实测：带"西丽 私房菜"这类
+            # 词整批粘贴，报"输入格式错误，不支持表情和特殊符号"。
+            # 录入规范优先于搜索习惯——去掉空格后系统分词一样能匹配，
+            # 但留着空格连提交都过不了。
+            w = re.sub(r"[()（）\s]+", "", w or "")
             if not w or w in seen:
                 continue
             seen.add(w)
