@@ -270,3 +270,47 @@ def lan_ip():
 
 if os.environ.get("TANDIAN_NO_BOOTSTRAP") != "1":
     ensure_runtime(["PIL"])
+
+
+def open_path(p):
+    """用系统默认程序打开文件，失败返回 False（不抛异常）。"""
+    try:
+        if os.name == "nt":
+            os.startfile(p)          # noqa: S606  Windows 专用
+        elif sys.platform == "darwin":
+            import subprocess
+            subprocess.Popen(["open", p])
+        else:
+            import subprocess
+            subprocess.Popen(["xdg-open", p])
+        return True
+    except Exception:
+        return False
+
+
+def make_qr(url, out_path, open_after=True):
+    """生成扫码用的二维码 PNG，返回文件路径。
+
+    踩过的坑：qrcode 默认 border=1，静区只有一个模块宽，扫码器找不到
+    二维码边界——尤其把 PNG 传到手机（微信会压缩）或者投在深色背景上，
+    直接扫不出来。QR 规范要求静区 4 个模块，所以这里固定 border=4。
+
+    同时把 box_size 拉到 20：URL 一般 24~30 字符，version 2~3，
+    加上静区约 33~37 个模块，输出 660~740px。原来的 box_size=10
+    只有 270px，缩略图状态下像素糊成一团。
+    """
+    import qrcode
+
+    qr = qrcode.QRCode(
+        version=None,
+        error_correction=qrcode.constants.ERROR_CORRECT_M,  # 抗遮挡/压缩
+        box_size=20,
+        border=4,
+    )
+    qr.add_data(url)
+    qr.make(fit=True)
+    img = qr.make_image(fill_color="black", back_color="white")
+    img.save(out_path)
+    if open_after:
+        open_path(out_path)
+    return out_path

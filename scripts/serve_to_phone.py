@@ -246,9 +246,11 @@ def main():
     if ip.startswith("127."):
         print("\n[!] 没拿到局域网 IP，可能没连 WiFi。手机将无法访问。")
 
-    # 二维码：终端 ASCII + PNG 文件
-    # 地址先打出来——终端 ASCII 码有 17 行，出码后再打地址容易被挤出屏幕
+    # 二维码：先出 PNG 并自动打开（660px、静区 4 模块，直接扫屏幕），
+    # 终端 ASCII 只作备用——它依赖终端字体行高，深色主题下经常扫不出。
     print("\n手机扫码地址:  %s" % url)
+    qrp = os.path.join(d, "扫码送手机.png")
+    make_qr(url, qrp)
     qr = qrcode.QRCode(border=1, box_size=10)
     qr.add_data(url)
     qr.make(fit=True)
@@ -256,11 +258,11 @@ def main():
         qr.print_ascii(invert=True)
     except Exception:
         pass
-    qrp = os.path.join(d, "扫码送手机.png")
-    qr.make_image(fill_color="black", back_color="white").save(qrp)
 
     print("\n二维码图片:    %s" % qrp)
-    print("提示: 手机需与电脑同一 WiFi；Windows 弹防火墙提示请选“允许”。")
+    print("提示: 手机需与电脑同一 WiFi。")
+    print("      扫码后打不开？多半是 Windows 防火墙拦了入站，")
+    print("      跑一次 scripts/fix_firewall.py（会弹 UAC，点“是”），只需跑一次。")
     print("服务 %d 分钟后自动停止，或按 Ctrl+C 结束。\n" % args.minutes)
 
     srv = ThreadingHTTPServer(("0.0.0.0", port), make_handler(outdir, imgs, note, title))

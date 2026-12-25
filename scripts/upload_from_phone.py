@@ -347,6 +347,8 @@ def main():
         print("\n[!] 没拿到局域网 IP，可能没连 WiFi。手机将无法访问。")
 
     print("\n手机扫码地址:  %s" % url)
+    qrp = os.path.join(d, "扫码传图.png")
+    make_qr(url, qrp)          # 660px + 静区 4 模块，生成后自动打开，扫屏幕就行
     qr = qrcode.QRCode(border=1, box_size=10)
     qr.add_data(url)
     qr.make(fit=True)
@@ -354,11 +356,11 @@ def main():
         qr.print_ascii(invert=True)
     except Exception:
         pass
-    qrp = os.path.join(d, "扫码传图.png")
-    qr.make_image(fill_color="black", back_color="white").save(qrp)
 
     print("\n二维码图片:    %s" % qrp)
-    print("提示: 手机需与电脑同一 WiFi；Windows 弹防火墙提示请选“允许”。")
+    print("提示: 手机需与电脑同一 WiFi。")
+    print("      扫码后打不开？多半是 Windows 防火墙拦了入站，")
+    print("      跑一次 scripts/fix_firewall.py（会弹 UAC，点“是”），只需跑一次。")
     print("服务 %d 分钟后自动停止，或按 Ctrl+C 结束。\n" % args.minutes)
 
     srv = ThreadingHTTPServer(("0.0.0.0", port), make_handler(d, title))
