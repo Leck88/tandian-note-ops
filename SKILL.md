@@ -1,6 +1,6 @@
 ---
 name: tandian-note-ops
-description: 探店笔记生产线。输入店名，自动完成实体消歧、找图、去重选图、拼图出封面、写小红书探店笔记、文案自检、扫码送手机全流程。当用户要"给某家餐厅/店铺出一套小红书探店笔记配图加正文""输入店名自动出图写文""批量做多店探店内容""探店笔记"时使用。也用于查重已写过的店、把成品图和文案传到手机相册。
+description: 探店笔记生产线。输入店名，自动完成实体消歧、找图、去重选图、拼图出封面、写小红书探店笔记、文案自检、扫码送手机全流程。当用户要"给某家餐厅/店铺出一套小红书探店笔记配图加正文""输入店名自动出图写文""批量做多店探店内容""探店笔记"时使用。也用于查重已写过的店、把成品图和文案传到手机相册。另含：商家朋友圈营销文档（按一年 12 个月的节气/营销日历，给某个节点出 3~5 套带定时和文生图关键词的朋友圈文案）、推广通投放方案、把日志/笔记同步到微云。
 agent_created: true
 ---
 
@@ -219,6 +219,130 @@ python scripts/ledger.py add --dir "./output/<日期>/<店名>"
 
 记进本地 SQLite（`~/.workbuddy/tandian-note-ledger.db`），供下次查重。
 
+## 配套能力：朋友圈营销文档
+
+笔记解决"公域种草"，朋友圈解决"私域成交"。商家天天发圈，但多数人只在节日当天临时想一句"今天冬至，来吃饺子"，既没提前量，也没节奏。
+
+```bash
+python scripts/plan_moments.py --store "e格私厨" --category 客家菜 \
+  --city 深圳 --district 西丽 --price-range "100-150" --rooms 11 \
+  --signature "招牌草鹅,脆皮牛腩,清润老鸽汤" \
+  --node 元旦 --count 5 --out ./output/moments
+```
+
+**默认给「最近的下一次」**：12-31 跑 `--node 元旦`，会自动跳到 2027 年（2026 年的元旦已经过了），不用手动改年份。想指定年份加 `--year 2027`。
+
+```bash
+python scripts/plan_moments.py --store "e格私厨" --month 1 --out ./output/moments   # 整月节点
+python scripts/plan_moments.py --store "e格私厨" --year 2027                          # 只出全年日历
+python scripts/plan_moments.py --store "e格私厨" --node 中秋 --count 3                # 少要几套
+```
+
+### 输出四份（都在 `--out` 下）
+
+| 文件 | 给谁用 |
+|---|---|
+| `moments_plan.md` | 老板看的完整文档：全年日历 + 逐套文案 + 配图 prompt |
+| `moments_plan.json` | 给程序读的结构化数据 |
+| `moments_copy.txt` | **一键复制**：按发布时间排序，一块一套，直接贴微信 |
+| `prompts.txt` | **文生图关键词**：中文一行、英文一行，按套分组，喂给即梦/文心一格/Flux/Midjourney |
+
+### 每个节点出 5 套，按"发布时刻"排
+
+不是平铺 5 条，而是按**决策节奏**排：预热 → 当天上午 → 午市 → 晚市 → 返场。
+
+| 套 | 相对节点 | 时刻 | 为什么这个点 |
+|---|---|---|---|
+| 预热 | T-3 | 20:00 | 晚饭后刷手机，预订决策的高峰 |
+| 当天上午 | T | 09:30 | 早上刚醒，决定今天去哪吃 |
+| 午市 | T | 11:30 | 饭点前，看完就想出门 |
+| 晚市 | T | 17:30 | 下班前，决定晚上吃什么 |
+| 返场 | T+1 | 10:00 | 假期第二天，捡漏心态最强 |
+
+`--count 3` 取 预热/午市/返场，`--count 4` 多带一个上午场。
+
+**发布窗口已经过了的套也照常生成**，只打一个 `⚠ 这个时间点已过` 标记。12-31 才要元旦文案时，预热那套已经过期了，但文案本身还是有参考价值的——少一套不如多一套，标清楚让用户自己判断。
+
+### 文案模板：5 大类 × 5 套
+
+按节点气质分 5 类，模板在 `plan_moments.py` 的 `TEMPLATES`：
+
+| 大类 | 节点 |
+|---|---|
+| `party` | 元旦/跨年/圣诞/国庆/五一/双11/妇女节/尾牙/暑期 |
+| `couple` | 情人节/七夕 |
+| `family` | 母亲节/父亲节/儿童节/教师节/重阳/散伙饭/升学宴/开学 |
+| `reunion` | 除夕/春节/元宵/端午/中秋/小年 |
+| `season` | 立春/清明/夏至/立秋/霜降/冬至/小寒/腊八/龙抬头 |
+
+**为什么分大类**：如果所有节点共用一套模板，元旦和中秋的文案会一字不差，一眼假。分类之后"团圆的饭"和"假期的饭"语气就不一样了。
+
+另外每个节点还有一句专属 `NODE_HOOKS`（"新的一年，第一顿饭吃好点""月亮圆，人也该齐"），插在当天上午那套里。
+
+**改模板**：直接改 `TEMPLATES` 里的字符串。占位符：`{store}` `{city}` `{district}` `{price}` `{phone}` `{rooms}` `{party}` `{node}` `{d}` `{dish}` `{hook}`。
+
+### 营销日历怎么来的
+
+`lunar_calendar.py` 是数据源，单独跑也能看：
+
+```bash
+python scripts/lunar_calendar.py --year 2027
+python scripts/lunar_calendar.py --year 2027 --month 1
+```
+
+**24 节气用天文算法现算**（太阳视黄经过零点 + 二分），任意年份都能算，不用查表。
+
+**农历节日没有简单公式**，内置 2025~2028 四年的公历日期表（`LUNAR`）。超出范围会提示"农历节日未内置"。要补新年份：查万年历，往 `LUNAR` 里加一行就行。
+
+**7、8 月没有传统节日**，但商家照样要发圈——所以加了 5 个「时段型节点」：尾牙（1 月）、散伙饭（6 月）、暑期（7 月）、升学宴（8 月）、开学（9 月）。这样 12 个月每月都有东西发。
+
+### 三个关键设计（踩过的坑）
+
+**1. 英文 prompt 里绝对不能混中文。** 一开始 `DISH_VISUAL` 只写了中文描述，英文 prompt 拼出来是 `... shallow depth of field, 整只卤鹅切盘，鹅皮琥珀色油亮 ...`——文生图模型看不懂中文，等于白写。现在 `DISH_VISUAL` 的值是 `(中文, English)` 元组。
+
+**2. 不是每套都要带菜品。** 门头夜景、后厨备菜这种场景，硬塞一句"整只卤鹅切盘"会让画面很怪。`PROMPT_SCENE` 里每套有 `dish: True/False`，只有菜品特写、上菜、圆桌全景才带菜。
+
+**3. `{d}` 要用绝对值。** 预热套是 T-3，`days_to_node = -3`，原来 `max(-3, 1) = 1` 导致文案写成"1天后就是元旦"。应该是 `abs(-3) = 3`。
+
+**必须说明的口径**：文案是模板生成的骨架，不是成品。发给用户前要让他过一遍——**店名、电话、人均、招牌菜**这几个【待填】必须替换掉，否则发出去是半成品。
+
+## 同步到微云
+
+日志、笔记、营销文档都可以同步到微云，换台电脑也能拿到。
+
+```bash
+python scripts/sync_weiyun.py --list                    # 列根目录
+python scripts/sync_weiyun.py --find 探店项目            # 按名字找目录 key
+python scripts/sync_weiyun.py --upload ./本地目录 --key <dir_key>
+python scripts/sync_weiyun.py --upload 单个文件 --key <dir_key>
+python scripts/sync_weiyun.py --mkdir "09_朋友圈营销" --key <父目录key>
+python scripts/sync_weiyun.py --logs --key <dir_key>    # 上传 .workbuddy/memory/*.md
+```
+
+### 三个坑
+
+**1. 只带 `Authorization` 会 403。** connector-proxy 还要求 `X-WorkBuddy-MCP-Context`。脚本从环境变量 `CODEBUDDY_MCP_CONFIG` 里把整个 headers 读出来，不用手填。
+
+**2. 微云上传同名文件不会覆盖**，会生成"重名副本"。脚本里 `upload_one()` 会先查同名，有就先 `weiyun.delete`（默认进回收站，删了还能捞）再传。更新云端文件必须走这个流程。
+
+**3. 裸 python 没有 `requests`。** 脚本开头会自动探测并转发到 WorkBuddy 的 venv 解释器。
+
+### 云端目录约定
+
+```
+探店项目 / e格私厨(西丽店)_2026-12
+├── 00_项目说明.txt
+├── 01_实拍原图_22张
+├── 02_成品图_6张
+├── 03_文案
+├── 04_推广通方案
+├── 05_选图总览
+├── 06_新菜实拍_2026-12-25
+├── 07_修图后_18张
+├── 08_工作日志          ← .workbuddy/memory/*.md
+└── 09_朋友圈营销        ← moments_plan.md / copy.txt / prompts.txt
+```
+
 ## 配套能力：推广通投放方案
 
 笔记解决"内容"，推广通解决"曝光"。这一步不依赖出图，可以单独跑。
@@ -308,3 +432,5 @@ done
 
 - `references/copywriting.md` — 文案结构、开头钩子、禁词表、完整范例
 - `references/troubleshooting.md` — 图不准、字体乱码、手机扫不到、防火墙
+- `scripts/lunar_calendar.py` — 营销日历数据源（节气算法 + 农历表），单独跑可查任意年份
+- `scripts/plan_moments.py` — 朋友圈文案模板（`TEMPLATES` / `NODE_HOOKS` / `PROMPT_SCENE`），改文案就改这里
