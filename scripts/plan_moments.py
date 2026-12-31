@@ -443,6 +443,8 @@ def write_md(path, nodes, all_nodes, year, store, count, start_date, store_vals)
             pre.strftime("%m-%d"), n["theme"]))
 
     lines.append("\n## 二、逐节点文案\n")
+    if not nodes:
+        lines.append("\n> 本次只出日历，没有展开文案。用 `--node 元旦` 或 `--month 1` 展开。\n")
     for n in nodes:
         d = datetime.date.fromisoformat(n["date"])
         lines.append("\n### %s ｜ %s（%s）\n" % (n["name"], d.isoformat(), cn_weekday(d)))
