@@ -234,9 +234,12 @@ python scripts/plan_moments.py --store "e格私厨" --category 客家菜 \
 
 ```bash
 python scripts/plan_moments.py --store "e格私厨" --month 1 --out ./output/moments   # 整月节点
-python scripts/plan_moments.py --store "e格私厨" --year 2027                          # 只出全年日历
+python scripts/plan_moments.py --store "e格私厨" --year 2027                          # 全年展开：34 个节点 × 5 套全写出来
+python scripts/plan_moments.py --store "e格私厨" --year 2027 --no-expand              # 只出全年日历（不出文案）
 python scripts/plan_moments.py --store "e格私厨" --node 中秋 --count 3                # 少要几套
 ```
+
+**全年模式默认展开全部节点**（34 个 × 5 套 ≈ 170 套，md 约 3500 行）。全年日历是按年规划用的，所以**不打「已过期」标记**——`--no-expand` 才只出总览表。
 
 ### 输出四份（都在 `--out` 下）
 

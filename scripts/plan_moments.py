@@ -193,6 +193,11 @@ TEMPLATES = {
             "{node}的晚上，天凉了，来碗热的。\n"
             "📍{city}·{district}｜📞{phone}"
         ),
+        # 夏至/立秋还在热天，说"天凉了"不对，单独一版
+        "day_dinner_hot": (
+            "{node}的晚上，天还热着，吃点清爽的。\n"
+            "📍{city}·{district}｜📞{phone}"
+        ),
         "next_day": (
             "{node}过了。\n"
             "下一个节气，{store}还在。\n"
@@ -204,6 +209,8 @@ TEMPLATES = {
 # 节点专属一句话（插在"当天上午"那套里，避免所有节日文案长得一样）
 NODE_HOOKS = {
     "元旦": "新的一年，第一顿饭吃好点。",
+    "小年": "小年一过，年就正式开始了。",
+    "妇女节": "今天，她说了算。",
     "跨年": "倒数之前，先把肚子填饱。",
     "圣诞": "圣诞不一定要吃西餐。",
     "国庆": "七天假，总得有一顿是坐下来好好吃的。",
@@ -236,6 +243,9 @@ NODE_HOOKS = {
     "双11": "双11 不光网上打折，店里也有。",
     "龙抬头": "二月二，吃猪头。",
 }
+
+# 还在热天的节气（说"天凉了"会错）
+HOT_NODES = {"夏至", "立秋"}
 
 # 5 套的发布节奏：(key, 相对节点天数, 时刻, 排期理由)
 SLOTS = [
@@ -370,6 +380,8 @@ def render_one(node, slot_key, days_to_node, store_vals, count):
     """渲染一套文案，返回 dict。"""
     style = node["style"]
     tpl = TEMPLATES[style][slot_key]
+    if style == "season" and slot_key == "day_dinner" and node["name"] in HOT_NODES:
+        tpl = TEMPLATES[style]["day_dinner_hot"]
     vals = dict(store_vals)
     vals["node"] = node["name"]          # 整月模式时每个节点的名字不一样
     # 预热套里 {d} 是"还有几天"——用绝对值，-3 天就是"还有 3 天"
@@ -418,18 +430,19 @@ def render_node(node, store_vals, count, start_date):
         if node["kind"] in ("term", "season") and k == "next_day":
             why = "节点刚过，顺势收个尾，别硬推"
         item["why"] = why
-        item["expired"] = (d + datetime.timedelta(days=dt_days)) < start_date
+        item["expired"] = bool(start_date) and (d + datetime.timedelta(days=dt_days)) < start_date
         out.append(item)
     return out
 
 
 # ---------------------------------------------------------------- 输出
 
-def write_md(path, nodes, all_nodes, year, store, count, start_date, store_vals):
+def write_md(path, nodes, all_nodes, year, store, count, start_date, store_vals, today=None):
+    today = today or start_date
     lines = []
     lines.append("# %s 朋友圈营销日历 · %d 年\n" % (store, year))
     lines.append("> 生成日期：%s ｜ 全年 %d 个节点 ｜ 本次展开 %d 个 ｜ 每节点 %d 套文案 ｜ 文生图 prompt 见 `prompts.txt`\n"
-                 % (start_date.isoformat(), len(all_nodes), len(nodes), count))
+                 % (today.isoformat(), len(all_nodes), len(nodes), count))
 
     lines.append("\n## 一、全年节点总览\n")
     lines.append("| 月 | 节点 | 日期 | 级别 | 预热起 | 主题 |")
@@ -444,9 +457,16 @@ def write_md(path, nodes, all_nodes, year, store, count, start_date, store_vals)
 
     lines.append("\n## 二、逐节点文案\n")
     if not nodes:
-        lines.append("\n> 本次只出日历，没有展开文案。用 `--node 元旦` 或 `--month 1` 展开。\n")
+        lines.append("\n> 本次只出日历（`--no-expand`），没有展开文案。"
+                     "去掉 `--no-expand` 即可展开全部节点。\n")
+    last_month = 0
     for n in nodes:
         d = datetime.date.fromisoformat(n["date"])
+        if d.month != last_month:
+            if last_month:
+                lines.append("\n---\n")
+            last_month = d.month
+            lines.append("\n> **════ %d 月 ════**\n" % d.month)
         lines.append("\n### %s ｜ %s（%s）\n" % (n["name"], d.isoformat(), cn_weekday(d)))
         lines.append("**主题**：%s ｜ **建议预热**：提前 %d 天 ｜ **文案大类**：%s\n"
                      % (n["theme"], n["preheat"], n["style"]))
@@ -517,7 +537,10 @@ def main():
     ap.add_argument("--signature", default="", help="招牌菜，逗号分隔")
     ap.add_argument("--node", default="", help="只生成这个节点，如 元旦")
     ap.add_argument("--month", type=int, default=0, help="整月，如 1")
-    ap.add_argument("--year", type=int, default=0, help="只出全年日历")
+    ap.add_argument("--year", type=int, default=0,
+                    help="全年模式（默认展开全部节点文案，可配 --no-expand 只出日历）")
+    ap.add_argument("--no-expand", action="store_true",
+                    help="全年模式只出日历，不展开逐节点文案")
     ap.add_argument("--count", type=int, default=5, choices=[3, 4, 5],
                     help="每个节点出几套（3/4/5，默认 5）")
     ap.add_argument("--date", default="", help="起始日期 YYYY-MM-DD，默认今天")
@@ -553,7 +576,8 @@ def main():
     elif args.month:
         picked = [n for n in all_nodes if int(n["date"][5:7]) == args.month]
     else:
-        picked = []          # 只出日历
+        # 全年模式：默认展开全部节点；--no-expand 时只出日历
+        picked = [] if args.no_expand else all_nodes
 
     store_vals = build_vals(
         args.store, args.category, args.city, args.district,
@@ -564,10 +588,13 @@ def main():
     banner("%s 朋友圈营销文档 · %d 年" % (args.store, year))
     print("节点 %d 个；本次展开 %d 个节点 × %d 套" % (len(all_nodes), len(picked), args.count))
 
+    # 全年模式不按"今天"打过期标记——整年日历是拿来规划用的，不是今天就要发
+    mark_start = None if (args.year and not args.no_expand) else start
+
     # 1. md
     md_path = os.path.join(out_dir, "moments_plan.md")
     write_md(md_path, picked, all_nodes, year, args.store,
-             args.count, start, store_vals)
+             args.count, mark_start, store_vals, today=start)
     print("\n[1/4] %s" % md_path)
 
     # 2. json
@@ -576,7 +603,7 @@ def main():
         "district": args.district, "price_range": args.price_range,
         "rooms": args.rooms, "phone": args.phone, "signature": args.signature,
         "year": year, "generated": start.isoformat(),
-        "nodes": [dict(n, sets=render_node(n, store_vals, args.count, start))
+        "nodes": [dict(n, sets=render_node(n, store_vals, args.count, mark_start))
                   for n in picked],
         "calendar": all_nodes,
     }
@@ -586,12 +613,12 @@ def main():
 
     # 3. 一键复制
     cp = os.path.join(out_dir, "moments_copy.txt")
-    write_copy_txt(cp, picked, store_vals, args.count, start)
+    write_copy_txt(cp, picked, store_vals, args.count, mark_start)
     print("[3/4] %s" % cp)
 
     # 4. 文生图 prompt
     pp = os.path.join(out_dir, "prompts.txt")
-    write_prompts_txt(pp, picked, store_vals, args.count, start)
+    write_prompts_txt(pp, picked, store_vals, args.count, mark_start)
     print("[4/4] %s" % pp)
 
     print("\n完成。先用记事本打开 moments_copy.txt 直接复制文案。")
